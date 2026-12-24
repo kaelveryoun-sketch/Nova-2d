@@ -1,0 +1,100 @@
+!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>NOVA 2D — Editor</title>
+<style>
+:root{--bg:#0b0e14;--panel:#121722;--panel2:#171e2b;--line:#263044;--text:#e8edf7;--muted:#8d9ab0;--blue:#6d8cff;--cyan:#52d6cf}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:14px Inter,system-ui,Arial;overflow:hidden}
+button,input{font:inherit}button{border:1px solid var(--line);background:#202a3b;color:var(--text);padding:8px 11px;border-radius:8px;cursor:pointer}button:hover{border-color:var(--blue);background:#293750}
+.top{height:54px;display:flex;align-items:center;gap:9px;padding:0 14px;background:#10151f;border-bottom:1px solid var(--line)}
+.logo{font-weight:900;letter-spacing:2px;font-size:17px;margin-right:10px}.logo b{color:var(--cyan)}.spacer{flex:1}.status{color:var(--muted);font-size:12px}
+.layout{height:calc(100dvh - 54px);display:grid;grid-template-columns:210px minmax(220px,1fr) 240px;grid-template-rows:minmax(0,1fr) 150px}
+.panel{background:var(--panel);min-width:0;overflow:auto}.left{grid-row:1/3;border-right:1px solid var(--line)}.right{border-left:1px solid var(--line)}
+.phead{padding:13px 14px 9px;color:#aab7cc;font-size:11px;font-weight:800;letter-spacing:1.2px;text-transform:uppercase}
+.tools{display:grid;grid-template-columns:1fr 1fr;gap:7px;padding:0 10px 12px}.tools button{font-size:12px}
+.object{margin:3px 8px;padding:9px 10px;border-radius:7px;cursor:pointer;color:#c8d2e3}.object.active{background:#26334b;color:white;outline:1px solid #405985}
+.stage{position:relative;display:flex;align-items:center;justify-content:center;min-width:0;min-height:0;background-color:#0b1019;background-image:radial-gradient(#253149 1px,transparent 1px);background-size:20px 20px;overflow:hidden}
+canvas{display:block;max-width:100%;max-height:100%;touch-action:none}
+.stagehint{position:absolute;bottom:9px;left:12px;color:#718099;font-size:11px;pointer-events:none}
+.inspector{padding:0 13px 15px}.field{margin:9px 0}.field label{display:block;color:var(--muted);font-size:11px;margin-bottom:5px}.field input{width:100%;background:#0c111a;border:1px solid var(--line);border-radius:7px;padding:8px;color:var(--text)}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:8px}.delete{width:100%;margin-top:8px;background:#38202a;border-color:#633141}
+.flow{grid-column:2/4;border-top:1px solid var(--line);background:#101620;overflow:auto}.flowtitle{padding:10px 14px;color:#aab7cc;font-size:11px;font-weight:800;letter-spacing:1px}.flowrow{display:flex;gap:9px;padding:0 13px 13px;align-items:center;min-width:max-content}
+.node{background:#1a2636;border:1px solid #334967;border-radius:9px;padding:10px 13px;min-width:120px}.node strong{display:block;font-size:12px;color:#9eb8ff;margin-bottom:5px}.node small{color:#aab7cc}.arrow{color:#657895}
+.empty{color:var(--muted);font-size:12px;padding:8px}
+@media(max-width:700px){.layout{grid-template-columns:125px minmax(160px,1fr);grid-template-rows:minmax(0,1fr) 135px 190px}.left{grid-row:1/4}.right{grid-column:2;grid-row:3;border-left:0;border-top:1px solid var(--line)}.flow{grid-column:2;grid-row:2}.stage{grid-column:2;grid-row:1}.top{padding:0 8px}.logo{font-size:14px;margin-right:0}.top button{padding:7px;font-size:11px}.status{display:none}.tools{grid-template-columns:1fr}.phead{padding-left:9px}.object{font-size:12px;margin:3px 5px;padding:8px 6px}}
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="logo"><b>N</b>OVA <span style="color:#8795ad">2D</span></div>
+  <button id="newBtn">New</button><button id="saveBtn">Save JSON</button><button id="playBtn">▶ Play</button>
+  <div class="spacer"></div><span class="status" id="status">Ready · Untitled project</span>
+</header>
+<main class="layout">
+  <aside class="panel left">
+    <div class="phead">Create object</div>
+    <div class="tools"><button id="boxBtn">＋ Box</button><button id="circleBtn">＋ Circle</button></div>
+    <div class="phead">Scene objects</div>
+    <div id="objects"></div>
+  </aside>
+  <section class="stage" id="stage">
+    <canvas id="game" width="800" height="500"></canvas>
+    <div class="stagehint">Select an object · drag to move · use Inspector to edit</div>
+  </section>
+  <aside class="panel right">
+    <div class="phead">Inspector</div>
+    <div class="inspector" id="inspector"><div class="empty">Select an object to edit its properties.</div></div>
+  </aside>
+  <section class="flow">
+    <div class="flowtitle">NOVA FLOW · LOGIC WORKSPACE (prototype)</div>
+    <div class="flowrow">
+      <div class="node"><strong>WHEN</strong><small>Scene starts</small></div><span class="arrow">→</span>
+      <div class="node"><strong>DO</strong><small>Move object</small></div><span class="arrow">→</span>
+      <div class="node"><strong>BY</strong><small>X: 100 · Y: 0</small></div>
+      <div class="node" style="border-color:#3c6666"><strong style="color:#77ded5">NEXT</strong><small>More NOVA Flow blocks soon</small></div>
+    </div>
+  </section>
+</main>
+<script>
+const canvas=document.getElementById('game'),ctx=canvas.getContext('2d');
+let items=[],selected=null,nextId=1,playing=false,drag=null;
+const $=id=>document.getElementById(id);
+function add(type){const o={id:nextId++,type,name:type+' '+nextId,x:350,y:210,w:type==='Box'?120:100,h:type==='Box'?80:100,color:type==='Box'?'#6d8cff':'#52d6cf'};items.push(o);selected=o.id;renderAll();setStatus('Added '+o.name)}
+function setStatus(s){$('status').textContent=s}
+function draw(){
+ ctx.clearRect(0,0,800,500);
+ ctx.fillStyle='#111a28';ctx.fillRect(0,0,800,500);
+ ctx.strokeStyle='#1c2a40';ctx.lineWidth=1;
+ for(let x=0;x<=800;x+=40){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,500);ctx.stroke()}
+ for(let y=0;y<=500;y+=40){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(800,y);ctx.stroke()}
+ for(const o of items){ctx.fillStyle=o.color;ctx.strokeStyle=o.id===selected?'#ffffff':'#111827';ctx.lineWidth=o.id===selected?3:1;
+  if(o.type==='Circle'){ctx.beginPath();ctx.ellipse(o.x+o.w/2,o.y+o.h/2,o.w/2,o.h/2,0,0,Math.PI*2);ctx.fill();ctx.stroke()}
+  else{ctx.fillRect(o.x,o.y,o.w,o.h);ctx.strokeRect(o.x,o.y,o.w,o.h)}
+  if(o.id===selected){ctx.strokeStyle='#9bb6ff';ctx.setLineDash([5,4]);ctx.strokeRect(o.x-5,o.y-5,o.w+10,o.h+10);ctx.setLineDash([])}
+ }
+}
+function renderObjects(){$('objects').innerHTML=items.length?items.map(o=>`<div class="object ${o.id===selected?'active':''}" data-id="${o.id}">▣ ${o.name}</div>`).join(''):'<div class="empty">No objects yet.</div>';
+ document.querySelectorAll('.object').forEach(el=>el.onclick=()=>{selected=+el.dataset.id;renderAll()})}
+function renderInspector(){const o=items.find(v=>v.id===selected);if(!o){$('inspector').innerHTML='<div class="empty">Select an object to edit its properties.</div>';return}
+ $('inspector').innerHTML=`<div class="field"><label>Name</label><input id="pname" value="${o.name}"></div>
+ <div class="pair"><div class="field"><label>X</label><input id="px" type="number" value="${o.x}"></div><div class="field"><label>Y</label><input id="py" type="number" value="${o.y}"></div></div>
+ <div class="pair"><div class="field"><label>Width</label><input id="pw" type="number" min="5" value="${o.w}"></div><div class="field"><label>Height</label><input id="ph" type="number" min="5" value="${o.h}"></div></div>
+ <div class="field"><label>Color</label><input id="pc" type="color" value="${o.color}"></div><button class="delete" id="delBtn">Delete object</button>`;
+ const bind=(id,key,parse=v=>v)=>$(id).addEventListener('input',e=>{o[key]=parse(e.target.value);draw();renderObjects()});
+ bind('pname','name');bind('px','x',Number);bind('py','y',Number);bind('pw','w',Number);bind('ph','h',Number);bind('pc','color');$('delBtn').onclick=()=>{items=items.filter(v=>v.id!==selected);selected=null;renderAll()}
+}
+function renderAll(){draw();renderObjects();renderInspector()}
+function save(){const data={engine:'NOVA 2D',version:1,scene:{width:800,height:500,objects:items}};const blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'});const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='nova-project.json';a.click();URL.revokeObjectURL(a.href);setStatus('Project JSON exported')}
+function point(e){const r=canvas.getBoundingClientRect();return{x:(e.clientX-r.left)*800/r.width,y:(e.clientY-r.top)*500/r.height}}
+function hit(p){for(let i=items.length-1;i>=0;i--){const o=items[i];if(p.x>=o.x&&p.x<=o.x+o.w&&p.y>=o.y&&p.y<=o.y+o.h)return o}return null}
+canvas.addEventListener('pointerdown',e=>{if(playing)return;const p=point(e),o=hit(p);selected=o?o.id:null;drag=o?{id:o.id,dx:p.x-o.x,dy:p.y-o.y}:null;canvas.setPointerCapture(e.pointerId);renderAll()});
+canvas.addEventListener('pointermove',e=>{if(!drag)return;const p=point(e),o=items.find(v=>v.id===drag.id);if(o){o.x=Math.round(p.x-drag.dx);o.y=Math.round(p.y-drag.dy);renderAll()}});
+canvas.addEventListener('pointerup',()=>drag=null);
+$('boxBtn').onclick=()=>add('Box');$('circleBtn').onclick=()=>add('Circle');$('saveBtn').onclick=save;
+$('newBtn').onclick=()=>{if(confirm('Start a new empty scene?')){items=[];selected=null;nextId=1;renderAll();setStatus('New scene created')}};
+$('playBtn').onclick=()=>{playing=!playing;$('playBtn').textContent=playing?'■ Stop':'▶ Play';setStatus(playing?'Preview mode · editing paused':'Editor mode');};
+renderAll();
+</script>
+</body></html>
